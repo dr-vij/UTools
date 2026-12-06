@@ -140,12 +140,14 @@ namespace UTools.Input
             PutChildrenFirst(results);
         }
 
-        // The interaction object of a collider, unless the collider is ignored or its object is already among the results:
-        // the first collider of an object met puts it in.
+        // The interaction object of a collider, unless the collider is ignored, pointers go through its object
+        // (InteractionObjectBase.LetsPointersThrough) or the object is already among the results: the first collider of
+        // an object met puts it in.
         private static bool TryGetNewTarget(List<PointerHit> results, Collider collider, out InteractionObjectBase target)
         {
             target = null;
-            return !collider.transform.HasInteractionIgnorer() && collider.transform.TryFindInteractionObject(out target) && !Contains(results, target);
+            return !collider.transform.HasInteractionIgnorer() && collider.transform.TryFindInteractionObject(out target) &&
+                   !target.LetsPointersThrough && !Contains(results, target);
         }
 
         // Of two objects at one distance, a child comes before its parent.

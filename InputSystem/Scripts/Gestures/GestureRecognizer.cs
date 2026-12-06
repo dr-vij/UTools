@@ -8,10 +8,10 @@ namespace UTools.Input
     /// Turns pointers into gestures and gives the gestures to interaction objects.
     ///
     /// Every pointer is led on its own and any number of them at once: a grab when it goes down, a press if it lifts
-    /// where it stood, a drag once it has travelled its threshold. A gesture is offered down the path of the pointer -
-    /// the objects under it as far as the first that does not pass gestures beneath - and then to its fallback
-    /// receiver; the first whose handlers handle the start takes the gesture and alone gets the rest of it. An object
-    /// belongs to one pointer at a time: while it holds a grab or a gesture, a pointer of another stops at it.
+    /// where it stood, a drag once it has travelled its threshold. A gesture is offered to the object under the
+    /// pointer - the top one, never those beneath it - and then to the pointer's fallback receiver; the one whose
+    /// handlers handle the start takes the gesture and alone gets the rest of it. An object belongs to one pointer at
+    /// a time: while it holds a grab or a gesture, a pointer of another stops at it.
     ///
     /// Two pointers can be joined into a pair, which makes one gesture of the two. Whether a pointer is led at all,
     /// alone or in a pair, is for its source to decide.
@@ -33,7 +33,8 @@ namespace UTools.Input
         private sealed class Contact
         {
             public InteractionPointer Pointer;
-            public readonly List<PointerHit> Path = new();
+            //The object under the pointer when it went down and where the pointer met it; none over nothing.
+            public PointerHit? Top;
             public Phase Phase;
 
             //The receivers the grab went to, which are owed the release, and the one whose handlers handled it.
@@ -65,7 +66,6 @@ namespace UTools.Input
         private readonly List<Contact> m_Contacts = new();
         private readonly List<InteractionPointer> m_Pointers = new();
         private readonly Dictionary<InteractionPointer, InteractionObjectBase> m_Hovered = new();
-        private readonly List<PointerHit> m_SharedPath = new();
 
         /// <summary>
         /// The pointers being led, in the order they went down.
@@ -214,9 +214,8 @@ namespace UTools.Input
         {
             var pointer = contact.Pointer;
             var args = PointArgs(pointer);
-            if (contact.Path.Count != 0)
+            if (contact.Top is { } top)
             {
-                var top = contact.Path[0];
                 //The object under the pointer is another pointer's: nothing comes of this one.
                 if (IsHeldByOther(top.Target, contact))
                 {
@@ -248,7 +247,7 @@ namespace UTools.Input
             var args = PointArgs(pointer);
             if (contact.GrabTop != null)
             {
-                args.HitPoint = contact.Path[0].Point;
+                args.HitPoint = contact.Top?.Point;
                 contact.GrabTop.RunEvent(PointerInteractionEvents.PointerReleaseEvent, args);
             }
 
@@ -262,7 +261,7 @@ namespace UTools.Input
         private void Press(Contact contact)
         {
             var args = PointArgs(contact.Pointer);
-            Offer(contact, contact.Path, contact.Pointer.Fallback, PointerInteractionEvents.PointerPressEvent, args, out _);
+            Offer(contact, contact.Top, contact.Pointer.Fallback, PointerInteractionEvents.PointerPressEvent, args, out _);
         }
 
         private void StartDrag(Contact contact)
@@ -274,7 +273,7 @@ namespace UTools.Input
             if (contact.IsBound)
                 taker = OfferTo(contact.Leader, contact, PointerInteractionEvents.PointerDragStartEvent, args, out hitPoint);
             else
-                taker = Offer(contact, contact.Path, pointer.Fallback, PointerInteractionEvents.PointerDragStartEvent, args, out hitPoint);
+                taker = Offer(contact, contact.Top, pointer.Fallback, PointerInteractionEvents.PointerDragStartEvent, args, out hitPoint);
 
             contact.DragTaker = taker;
             contact.DragHitPoint = hitPoint;
@@ -353,23 +352,14 @@ namespace UTools.Input
 
         private void StartPair(Pair pair)
         {
-            //The objects under both pointers, in the order of the first.
-            m_SharedPath.Clear();
-            foreach (var hit in pair.First.Path)
-            {
-                foreach (var other in pair.Second.Path)
-                {
-                    if (other.Target == hit.Target)
-                    {
-                        m_SharedPath.Add(hit);
-                        break;
-                    }
-                }
-            }
+            //The object under both pointers, where the first met it; none when they are over different ones.
+            PointerHit? shared = null;
+            if (pair.First.Top is { } first && pair.Second.Top is { } second && first.Target == second.Target)
+                shared = first;
 
             var fallback = pair.First.Pointer.Fallback == pair.Second.Pointer.Fallback ? pair.First.Pointer.Fallback : null;
             var args = PairArgs(pair);
-            pair.Taker = Offer(pair, m_SharedPath, fallback, PointerInteractionEvents.TwoPointersDragStartEvent, args, out _);
+            pair.Taker = Offer(pair, shared, fallback, PointerInteractionEvents.TwoPointersDragStartEvent, args, out _);
             pair.Phase = pair.Taker != null ? Phase.Dragging : Phase.Idle;
         }
 
@@ -394,18 +384,17 @@ namespace UTools.Input
         #region Offering
 
         /// <summary>
-        /// Offers the start of a gesture down a path and then to the fallback receiver. Returns the one that took it,
-        /// or null: nobody did, or the offer stopped at an object another pointer holds.
+        /// Offers the start of a gesture to the object under its pointer, or under both pointers of its pair, and then
+        /// to the fallback receiver. Returns the one that took it, or null: nobody did, or another pointer holds the
+        /// object.
         /// </summary>
-        private InteractionObjectBase Offer(object owner, List<PointerHit> path, InteractionObjectBase fallback, InteractionEvent evt,
+        private InteractionObjectBase Offer(object owner, PointerHit? top, InteractionObjectBase fallback, InteractionEvent evt,
             PointerInteractionEventArgs args, out Vector3? hitPoint)
         {
             hitPoint = null;
-            foreach (var hit in path)
+            //An object destroyed since the pointer went down is not there to be offered anything.
+            if (top is { } hit && hit.Target != null)
             {
-                //Destroyed since the pointer went down.
-                if (hit.Target == null)
-                    continue;
                 if (IsHeldByOther(hit.Target, owner))
                     return null;
 
@@ -434,11 +423,8 @@ namespace UTools.Input
             if (!CanGoTo(receiver, contact))
                 return null;
 
-            foreach (var hit in contact.Path)
-            {
-                if (hit.Target == receiver)
-                    hitPoint = hit.Point;
-            }
+            if (contact.Top is { } top && top.Target == receiver)
+                hitPoint = top.Point;
 
             args.HitPoint = hitPoint;
             receiver.RunEvent(evt, args);
@@ -485,15 +471,14 @@ namespace UTools.Input
                 throw new InvalidOperationException("The pointer is led already");
 
             var contact = new Contact { Pointer = pointer, Phase = Phase.Pending };
-            //The path ends at the first object that does not pass gestures on to what is beneath it.
+            //The object under the pointer: the nearest of those its source found that is still there.
             foreach (var hit in pointer.Hits)
             {
                 if (hit.Target == null)
                     continue;
 
-                contact.Path.Add(hit);
-                if (!hit.Target.PassesGesturesBeneath)
-                    break;
+                contact.Top = hit;
+                break;
             }
 
             m_Contacts.Add(contact);

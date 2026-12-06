@@ -14,12 +14,6 @@ namespace UTools.Input
         private readonly Dictionary<InteractionEvent, InteractionSubscription[]> m_AllSubscriptions = new();
 
         /// <summary>
-        /// The object lies over others: a gesture it does not take is offered to the interaction object beneath it.
-        /// Without the mark an untaken gesture goes straight to the fallback receiver of the pointer.
-        /// </summary>
-        public bool PassesGesturesBeneath { get; set; }
-
-        /// <summary>
         /// The object is a control that does not need the whole of the input to itself: while it holds a pointer, a
         /// source that leads one gesture at a time may still lead pointers to other such objects. Read by the rule a
         /// source admits pointers by, not by the recognizer.
@@ -33,12 +27,18 @@ namespace UTools.Input
         public bool IsPokeable { get; set; }
 
         /// <summary>
-        /// The object takes no drag for itself - locked, or a fixture - and leaves the drags that start on it to what is
-        /// beneath or to the pointer's fallback. A source with coarse pointers reads it: what such a pointer meets on the
-        /// object within its slop - a control standing on it - is what the pointer means, since the object itself cannot
-        /// be taken.
+        /// The object takes no drag for itself - locked, or a fixture - and leaves the drags that start on it to the
+        /// pointer's fallback. A source with coarse pointers reads it: what such a pointer meets on the object within its
+        /// slop - a control standing on it - is what the pointer means, since the object itself cannot be taken.
         /// </summary>
         public bool LeavesDrags { get; set; }
+
+        /// <summary>
+        /// Pointers go through the object as if it were not there: a tracer leaves it out of what a pointer meets
+        /// (CameraTracer), so it gets no hover, no grab and no gesture, and what is behind it gets them. Its colliders
+        /// stay as they are for everything else that asks physics. A cable and a pin set it while the cables are locked.
+        /// </summary>
+        public bool LetsPointersThrough { get; set; }
 
         public bool HasEventSubscription(InteractionEvent evt)
         {
